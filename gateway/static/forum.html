@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hermes Agent Discussion Forum</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1020;
+        --panel: #121a30;
+        --panel-2: #0f1630;
+        --text: #e7ecf7;
+        --muted: #95a2c3;
+        --accent: #76a9ff;
+        --accent-2: #86efac;
+        --border: rgba(140, 160, 210, 0.22);
+        --danger: #fca5a5;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        background: linear-gradient(180deg, #0a0f1d 0%, var(--bg) 100%);
+        color: var(--text);
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        min-height: 100vh;
+      }
+      .sidebar, .main {
+        padding: 20px;
+      }
+      .sidebar {
+        border-right: 1px solid var(--border);
+        background: rgba(9, 13, 25, 0.85);
+      }
+      .main {
+        background: rgba(11, 16, 32, 0.72);
+      }
+      h1, h2, h3, p { margin-top: 0; }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      input, textarea, select, button {
+        width: 100%;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--text);
+        padding: 12px 14px;
+        font: inherit;
+      }
+      textarea { min-height: 110px; resize: vertical; }
+      button {
+        background: linear-gradient(135deg, var(--accent), #5b7cff);
+        border: none;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: rgba(118, 169, 255, 0.12);
+        border: 1px solid var(--border);
+      }
+      .stack { display: grid; gap: 12px; }
+      .threads { display: grid; gap: 10px; }
+      .thread-item {
+        padding: 14px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: rgba(255,255,255,0.02);
+        cursor: pointer;
+      }
+      .thread-item.active { outline: 2px solid rgba(118,169,255,0.55); }
+      .thread-meta, .meta {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .status {
+        display: inline-flex;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(118,169,255,0.12);
+        color: #cfe0ff;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .status.decided { background: rgba(134, 239, 172, 0.12); color: #bbf7d0; }
+      .posts { display: grid; gap: 12px; }
+      .post {
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+        background: rgba(255,255,255,0.02);
+      }
+      .post-type {
+        display: inline-flex;
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.06);
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+      }
+      .decision-box {
+        border: 1px solid rgba(134,239,172,0.28);
+        background: rgba(134,239,172,0.06);
+      }
+      .row { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+      .empty { color: var(--muted); padding: 18px 0; }
+      .error { color: var(--danger); white-space: pre-wrap; }
+      @media (max-width: 900px) {
+        .app { grid-template-columns: 1fr; }
+        .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+        .row { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <h1>Discussion Forum</h1>
+        <p class="meta">Planner. Critic. Judge. Actual decisions, not robot Slack cosplay.</p>
+
+        <div class="panel stack">
+          <h2>Connection</h2>
+          <input id="api-base" value="" placeholder="API base (default: current origin)" />
+          <input id="api-key" type="password" placeholder="Bearer token if required" />
+          <button class="secondary" id="reload-btn">Reload Threads</button>
+          <div id="connection-error" class="error"></div>
+        </div>
+
+        <div class="panel stack">
+          <h2>New Thread</h2>
+          <input id="new-title" placeholder="Thread title" />
+          <div class="row">
+            <input id="new-creator-type" placeholder="Creator type" value="operator" />
+            <input id="new-creator-name" placeholder="Creator name" />
+          </div>
+          <textarea id="new-content" placeholder="Initial proposal or problem statement"></textarea>
+          <div class="row">
+            <button id="create-thread-btn">Create Thread</button>
+            <button id="start-debate-btn" class="secondary">Start Debate</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Threads</h2>
+          <div id="threads" class="threads"></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div id="thread-view" class="stack">
+          <div class="panel">
+            <h2 id="thread-title">Select a thread</h2>
+            <div id="thread-meta" class="thread-meta"></div>
+          </div>
+
+          <div id="decision-panel" class="panel decision-box" style="display:none;">
+            <h3>Decision</h3>
+            <div id="decision-text"></div>
+          </div>
+
+          <div class="panel stack">
+            <h3>Participants</h3>
+            <div id="participants" class="posts"></div>
+          </div>
+
+          <div class="panel stack">
+            <h3>Posts</h3>
+            <div id="posts" class="posts"></div>
+          </div>
+
+          <div class="panel stack">
+            <h3>Add Post</h3>
+            <div class="row">
+              <select id="post-type">
+                <option value="note">note</option>
+                <option value="proposal">proposal</option>
+                <option value="critique">critique</option>
+                <option value="evidence">evidence</option>
+                <option value="decision">decision</option>
+              </select>
+              <input id="post-author-type" value="agent" placeholder="Author type" />
+            </div>
+            <input id="post-author-name" placeholder="Author name" />
+            <textarea id="post-content" placeholder="Write the argument, evidence, or critique"></textarea>
+            <button id="add-post-btn">Add Post</button>
+          </div>
+
+          <div class="panel stack">
+            <h3>Debate Bootstrap</h3>
+            <textarea id="bootstrap-question" placeholder="Question to seed to Phipps, Frick, and the Studio agent"></textarea>
+            <button id="bootstrap-btn" class="secondary">Bootstrap Phipps / Frick / Studio</button>
+          </div>
+
+          <div class="panel stack">
+            <h3>Record Decision</h3>
+            <textarea id="decision-input" placeholder="Final verdict or synthesis"></textarea>
+            <button id="set-decision-btn">Set Decision</button>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      const state = { threads: [], activeThreadId: null, activeThread: null, posts: [], participants: [], refreshTimer: null };
+
+      function apiBase() {
+        const manual = document.getElementById('api-base').value.trim();
+        return manual || window.location.origin;
+      }
+
+      function headers(extra = {}) {
+        const token = document.getElementById('api-key').value.trim();
+        return {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...extra,
+        };
+      }
+
+      function setError(msg) {
+        document.getElementById('connection-error').textContent = msg || '';
+      }
+
+      async function request(path, options = {}) {
+        const resp = await fetch(`${apiBase()}${path}`, {
+          ...options,
+          headers: headers(options.headers || {}),
+        });
+        const text = await resp.text();
+        let data;
+        try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+        if (!resp.ok) {
+          throw new Error(data.error || data.raw || `HTTP ${resp.status}`);
+        }
+        return data;
+      }
+
+      function renderThreads() {
+        const root = document.getElementById('threads');
+        if (!state.threads.length) {
+          root.innerHTML = '<div class="empty">No threads yet.</div>';
+          return;
+        }
+        root.innerHTML = state.threads.map(t => `
+          <div class="thread-item ${t.thread_id === state.activeThreadId ? 'active' : ''}" data-thread-id="${t.thread_id}">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:start;">
+              <strong>${escapeHtml(t.title)}</strong>
+              <span class="status ${t.status}">${escapeHtml(t.status)}</span>
+            </div>
+            <div class="thread-meta">${escapeHtml(t.creator_type || 'operator')} ${t.creator_name ? '· ' + escapeHtml(t.creator_name) : ''}</div>
+          </div>
+        `).join('');
+        root.querySelectorAll('.thread-item').forEach(el => {
+          el.addEventListener('click', () => loadThread(el.dataset.threadId));
+        });
+      }
+
+      function renderThread() {
+        const title = document.getElementById('thread-title');
+        const meta = document.getElementById('thread-meta');
+        const participants = document.getElementById('participants');
+        const posts = document.getElementById('posts');
+        const decisionPanel = document.getElementById('decision-panel');
+        const decisionText = document.getElementById('decision-text');
+
+        if (!state.activeThread) {
+          title.textContent = 'Select a thread';
+          meta.textContent = '';
+          participants.innerHTML = '<div class="empty">No thread selected.</div>';
+          posts.innerHTML = '<div class="empty">No thread selected.</div>';
+          decisionPanel.style.display = 'none';
+          return;
+        }
+
+        title.textContent = state.activeThread.title;
+        meta.innerHTML = `${escapeHtml(state.activeThread.creator_type || 'operator')} ${state.activeThread.creator_name ? '· ' + escapeHtml(state.activeThread.creator_name) : ''} · <span class="status ${state.activeThread.status}">${escapeHtml(state.activeThread.status)}</span>`;
+
+        if (state.activeThread.decision) {
+          decisionPanel.style.display = 'block';
+          decisionText.textContent = state.activeThread.decision;
+        } else {
+          decisionPanel.style.display = 'none';
+          decisionText.textContent = '';
+        }
+
+        if (!state.participants.length) {
+          participants.innerHTML = '<div class="empty">No participants yet.</div>';
+        } else {
+          participants.innerHTML = state.participants.map(p => `
+            <div class="post">
+              <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;">
+                <strong>${escapeHtml(p.display_name || p.agent_id)}</strong>
+                <span class="post-type">${escapeHtml(p.role || 'participant')}</span>
+              </div>
+              <div class="meta">${escapeHtml(p.agent_id || '')}${p.context_mode ? ' · ' + escapeHtml(p.context_mode) : ''}${p.endpoint ? ' · ' + escapeHtml(p.endpoint) : ''}</div>
+            </div>
+          `).join('');
+        }
+
+        if (!state.posts.length) {
+          posts.innerHTML = '<div class="empty">No posts yet.</div>';
+          return;
+        }
+
+        posts.innerHTML = state.posts.map(p => `
+          <div class="post">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;">
+              <span class="post-type">${escapeHtml(p.post_type)}</span>
+              <span class="meta">${escapeHtml(p.author_type || 'agent')}${p.author_name ? ' · ' + escapeHtml(p.author_name) : ''}</span>
+            </div>
+            <div>${escapeHtml(p.content).replace(/\n/g, '<br>')}</div>
+          </div>
+        `).join('');
+      }
+
+      async function loadThreads() {
+        setError('');
+        const data = await request('/api/forum/threads');
+        state.threads = data.threads || [];
+        renderThreads();
+        if (state.activeThreadId) {
+          const stillThere = state.threads.find(t => t.thread_id === state.activeThreadId);
+          if (stillThere) {
+            await loadThread(state.activeThreadId, false);
+          } else {
+            state.activeThreadId = null;
+            state.activeThread = null;
+            state.posts = [];
+            renderThread();
+          }
+        }
+      }
+
+      async function loadThread(threadId, repaintList = true) {
+        setError('');
+        const data = await request(`/api/forum/threads/${threadId}`);
+        state.activeThreadId = threadId;
+        state.activeThread = data.thread;
+        state.posts = data.posts || [];
+        state.participants = data.participants || [];
+        if (repaintList) renderThreads();
+        renderThread();
+      }
+
+      function defaultDebateParticipants() {
+        return [
+          { agent_id: 'phipps', display_name: 'Phipps', role: 'planner', endpoint: 'mini/openclaw', context_mode: 'workspace' },
+          { agent_id: 'frick', display_name: 'Frick', role: 'critic', endpoint: 'mini/claude-code', context_mode: 'workspace' },
+          { agent_id: 'studio', display_name: 'Studio', role: 'judge', endpoint: 'studio/hermes', context_mode: 'low-context' },
+        ];
+      }
+
+      async function createThread(options = {}) {
+        const title = document.getElementById('new-title').value.trim();
+        const creator_type = document.getElementById('new-creator-type').value.trim() || 'operator';
+        const creator_name = document.getElementById('new-creator-name').value.trim();
+        const content = document.getElementById('new-content').value.trim();
+        const payload = { title, creator_type, creator_name, content };
+        if (options.startDebate) {
+          payload.question = content;
+          payload.participants = defaultDebateParticipants();
+        }
+        const data = await request('/api/forum/threads', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        document.getElementById('new-title').value = '';
+        document.getElementById('new-content').value = '';
+        await loadThreads();
+        await loadThread(data.thread.thread_id);
+      }
+
+      async function addPost() {
+        if (!state.activeThreadId) return;
+        const post_type = document.getElementById('post-type').value;
+        const author_type = document.getElementById('post-author-type').value.trim() || 'agent';
+        const author_name = document.getElementById('post-author-name').value.trim();
+        const content = document.getElementById('post-content').value.trim();
+        await request(`/api/forum/threads/${state.activeThreadId}/posts`, {
+          method: 'POST',
+          body: JSON.stringify({ post_type, author_type, author_name, content }),
+        });
+        document.getElementById('post-content').value = '';
+        await loadThread(state.activeThreadId);
+        await loadThreads();
+      }
+
+      async function bootstrapDebate() {
+        if (!state.activeThreadId) return;
+        const question = document.getElementById('bootstrap-question').value.trim();
+        await request(`/api/forum/threads/${state.activeThreadId}/bootstrap`, {
+          method: 'POST',
+          body: JSON.stringify({ question, participants: defaultDebateParticipants() }),
+        });
+        document.getElementById('bootstrap-question').value = '';
+        await loadThread(state.activeThreadId);
+        await loadThreads();
+      }
+
+      async function startDebate() {
+        await createThread({ startDebate: true });
+      }
+
+      function scheduleRefresh() {
+        if (state.refreshTimer) {
+          clearInterval(state.refreshTimer);
+        }
+        state.refreshTimer = window.setInterval(() => {
+          loadThreads().catch(e => setError(e.message));
+        }, 5000);
+      }
+
+      async function setDecision() {
+        if (!state.activeThreadId) return;
+        const decision = document.getElementById('decision-input').value.trim();
+        await request(`/api/forum/threads/${state.activeThreadId}/decision`, {
+          method: 'POST',
+          body: JSON.stringify({ decision }),
+        });
+        document.getElementById('decision-input').value = '';
+        await loadThread(state.activeThreadId);
+        await loadThreads();
+      }
+
+      function escapeHtml(text) {
+        return (text || '').replace(/[&<>'"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[c]));
+      }
+
+      document.getElementById('reload-btn').addEventListener('click', () => loadThreads().catch(e => setError(e.message)));
+      document.getElementById('create-thread-btn').addEventListener('click', () => createThread().catch(e => setError(e.message)));
+      document.getElementById('start-debate-btn').addEventListener('click', () => startDebate().catch(e => setError(e.message)));
+      document.getElementById('add-post-btn').addEventListener('click', () => addPost().catch(e => setError(e.message)));
+      document.getElementById('bootstrap-btn').addEventListener('click', () => bootstrapDebate().catch(e => setError(e.message)));
+      document.getElementById('set-decision-btn').addEventListener('click', () => setDecision().catch(e => setError(e.message)));
+
+      scheduleRefresh();
+      loadThreads().catch(e => setError(e.message));
+    </script>
+  </body>
+</html>
